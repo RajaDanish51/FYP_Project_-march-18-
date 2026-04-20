@@ -69,7 +69,7 @@ export default function HelpScreen({ navigation }) {
           </View>
           
         ))}
-        <Text style={styles.version}>Version 1.0 | © 2025 FYP Project</Text>
+        <Text style={styles.version}>Final Version | © 2026 FYP Project</Text>
       </ScrollView>
       
     </SafeAreaView>

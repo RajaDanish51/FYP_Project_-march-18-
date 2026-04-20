@@ -1,6 +1,5 @@
 import { API_URL } from "../config";
 import React, { useEffect, useState } from "react";
-
 import {
   View,
   Text,
@@ -9,19 +8,55 @@ import {
   Image,
   ScrollView,
   TouchableOpacity,
+  Dimensions,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+const { width } = Dimensions.get("window");
+
 export default function ResultScreen({ route, navigation }) {
-  const { selectedFile } = route.params;
+  const { selectedFile, detectionType } = route.params;
+
   const [status, setStatus] = useState("Preparing...");
   const [result, setResult] = useState(null);
+  const [errorMsg, setErrorMsg] = useState(null);
+  const [headerTitle, setHeaderTitle] = useState("Detection Result");
 
+  const [showAltNote, setShowAltNote] = useState(false);
+  const [notesText, setNotesText] = useState("");
+
+  // HEADER
+  useEffect(() => {
+    switch (detectionType) {
+      case "fight":
+        setHeaderTitle("Fight Detection Result");
+        break;
+      case "smoking":
+        setHeaderTitle("Smoking Detection Result");
+        break;
+      case "both":
+        setHeaderTitle("Fight & Smoking Detection Result");
+        break;
+    }
+  }, []);
+
+  // NOTE SWITCH
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setShowAltNote((p) => !p);
+    }, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // API CALL
   useEffect(() => {
     const uploadAndPredict = async () => {
       try {
+        const userEmail = await AsyncStorage.getItem("userEmail");
+
         setStatus("Uploading video...");
 
         const formData = new FormData();
@@ -31,207 +66,394 @@ export default function ResultScreen({ route, navigation }) {
           type: "video/mp4",
         });
 
+        formData.append("detection_type", detectionType);
+        formData.append("userEmail", userEmail);
+
         const response = await fetch(`${API_URL}/upload-video`, {
           method: "POST",
           body: formData,
-          headers: { "Content-Type": "multipart/form-data" },
         });
 
-        setStatus("Processing and detecting activity...");
+        setStatus("AI is Detecting Please Wait...");
 
         const data = await response.json();
-        if (data.result) {
-          setResult(data);
-          setStatus("✅ Detection Complete");
-        } else {
-          setStatus("⚠️ No result from server");
+
+        if (!response.ok || data.error) {
+          setErrorMsg(data.error);
+          setStatus("Failed");
+          return;
         }
-      } catch (error) {
-        console.error(error);
-        setStatus("❌ Failed to process video");
+
+        const normalize = (res) => ({
+          result: res?.result || "NO DETECTION",
+          detection_time: res?.detection_time || "",
+          segments: Array.isArray(res?.segments) ? res.segments : [],
+          confidence: res?.confidence || 0,
+          proof_frame: res?.proof_frame || null,
+        });
+
+        if (detectionType === "both") {
+          setResult({
+            fight: normalize(data.fight),
+            smoking: normalize(data.smoking),
+          });
+        } else {
+          setResult(normalize(data));
+        }
+
+        setStatus("Completed");
+      } catch (e) {
+        setErrorMsg("Network error");
+        setStatus("Failed");
       }
     };
 
     uploadAndPredict();
   }, []);
 
+  // ================= DETECTION LOGIC FIX =================
+  const getStatus = (text) => {
+    text = (text || "").toLowerCase();
+
+    if (text.includes("no fight") || text.includes("no smoking")) {
+      return false; // SAFE
+    }
+    if (text.includes("fight detected") || text.includes("smoking detected")) {
+      return true; // DANGER
+    }
+    return false;
+  };
+
+  // ================= CARD =================
+  const renderCard = (detResult, iconName, type) => {
+    const text = (detResult?.result || "").toLowerCase();
+
+    let isDetected = false;
+
+    if (type === "fight") {
+      isDetected = text.includes("fight detected") && !text.includes("no fight");
+    }
+
+    if (type === "smoking") {
+      isDetected = text.includes("smoking detected") && !text.includes("no smoking");
+    }
+
+    const color = isDetected ? "#ff3b30" : "#0f9d58";
+
+    return (
+      <View style={styles.cardBox}>
+        <Ionicons name={iconName} size={55} color={color} />
+
+        <Text style={[styles.resultText, { color }]}>
+          {detResult?.result}
+        </Text>
+
+        {/* DETECTION TIME (PROMINENT) */}
+        {detResult?.detection_time && (
+          <Text style={styles.timeBig}>
+            ⏱ Detection Time: {detResult.detection_time}
+          </Text>
+        )}
+
+        {/* FRAME TITLE */}
+        {detResult?.proof_frame && (
+          <>
+            <Text style={styles.frameTitle}>Detected Frame (Proof)</Text>
+            <Image
+              source={{
+                uri: `data:image/jpeg;base64,${detResult.proof_frame}`,
+              }}
+              style={styles.image}
+            />
+            <Text style={styles.frameSubtext}>Captured Evidence</Text>
+          </>
+        )}
+
+        {/* CONFIDENCE BAR */}
+        <View style={{ marginTop: 10, width: "100%" }}>
+          <Text style={styles.confText}>Model Confidence</Text>
+          <View style={styles.barBg}>
+            <View
+              style={[
+                styles.barFill,
+                {
+                  width: `${detResult?.confidence || 0}%`,
+                  backgroundColor: color,
+                },
+              ]}
+            />
+          </View>
+          <Text style={{ textAlign: "right", marginTop: 4 }}>
+            {detResult?.confidence?.toFixed(2) || 0}%
+          </Text>
+        </View>
+
+        {/* TIMELINE PROFESSIONAL */}
+        {detResult?.segments?.length > 0 && (
+          <View style={{ marginTop: 16, width: "100%" }}>
+            <Text style={styles.timelineTitle}>Activity Timeline</Text>
+            {detResult.segments.map((s, i) => (
+              <View key={i} style={styles.timelineItem}>
+                <View style={[styles.timelineDot, { backgroundColor: color }]} />
+                <View>
+                  <Text style={styles.timelineText}>
+                    Start: {s.start}s
+                  </Text>
+                  <Text style={styles.timelineText}>
+                    End: {s.end}s
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  const isRisk =
+    detectionType === "both"
+      ? getStatus(result?.fight?.result) || getStatus(result?.smoking?.result)
+      : getStatus(result?.result);
+
   return (
     <SafeAreaView style={styles.container}>
-      {/* ===== Header ===== */}
       <LinearGradient colors={["#0f9d58", "#00994c"]} style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+        <TouchableOpacity onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Fight Detection Result</Text>
+
+        <Text style={styles.headerTitle}>{headerTitle}</Text>
       </LinearGradient>
 
-      {/* ===== Content ===== */}
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {!result ? (
-          <View style={styles.loadingContainer}>
+        {!result && !errorMsg && (
+          <View style={styles.loading}>
             <ActivityIndicator size="large" color="#0f9d58" />
-            <Text style={styles.statusText}>{status}</Text>
+            <Text>{status}</Text>
           </View>
-        ) : (
+        )}
+
+        {result && (
           <>
-            {/* Result Summary */}
-            <View style={styles.summaryCard}>
-              <Ionicons
-                name={result.result.includes("FIGHT") ? "alert-circle-outline" : "checkmark-circle-outline"}
-                size={60}
-                color={result.result.includes("FIGHT") ? "#ff4d4d" : "#00C851"}
-              />
-              <Text
-                style={[
-                  styles.resultText,
-                  { color: result.result.includes("FIGHT") ? "#ff4d4d" : "#00C851" },
-                ]}
-              >
-                {result.result}
-              </Text>
-              <Text style={styles.timeText}>
-                Detection Time: {result.detection_time}
-              </Text>
-            </View>
+            {detectionType === "both" ? (
+              <>
+                <Text style={styles.sectionTitle}>Fight Detection</Text>
+                {renderCard(result.fight, "alert-circle-outline", "fight")}
 
-            {/* Proof Frame */}
-            {result.proof_frame && (
-              <View style={styles.proofCard}>
-                <Text style={styles.sectionTitle}>Detected Frame (Proof)</Text>
-                <Image
-                  source={{ uri: `data:image/jpeg;base64,${result.proof_frame}` }}
-                  style={styles.proofImage}
-                />
-              </View>
+                <Text style={styles.sectionTitle}>Smoking Detection</Text>
+                {renderCard(result.smoking, "checkmark-circle-outline", "smoking")}
+              </>
+            ) : (
+              renderCard(
+                result,
+                detectionType === "fight"
+                  ? "alert-circle-outline"
+                  : "checkmark-circle-outline",
+                detectionType
+              )
             )}
 
-            {/* Confidence Score */}
-            <View style={styles.infoCard}>
-              <Text style={styles.sectionTitle}>Model Confidence</Text>
-              <Text style={styles.confidenceText}>{result.confidence.toFixed(2)}%</Text>
+            {/* AI REPORT */}
+            <View style={styles.aiReportCard}>
+              <Text style={styles.aiTitle}>AI Analysis Report</Text>
+
+              <Text style={styles.aiText}>
+                {showAltNote
+                  ? isRisk
+                    ? "System flagged abnormal activity. Attention required."
+                    : "System verified safe environment."
+                  : notesText || "Analysis completed successfully."}
+              </Text>
             </View>
-
-            {/* Segments */}
-            {result.segments && result.segments.length > 0 && (
-              <View style={styles.infoCard}>
-                <Text style={styles.sectionTitle}>Detected Fight Segments</Text>
-                {result.segments.map((seg, index) => (
-                  <Text key={index} style={styles.segmentText}>
-                    • From {seg.start}s to {seg.end}s
-                  </Text>
-                ))}
-              </View>
-            )}
-
-            {/* Notes */}
-            <View style={styles.notesCard}>
-              <Text style={styles.sectionTitle}>Notes</Text>
-              {result?.result?.toLowerCase().includes("no fight") ? (
-                <Text style={styles.notesText}>
-                  No fight activity detected in the analyzed video. Everything appears
-                  normal and calm.
-                </Text>
-              ) : (
-                <Text style={styles.notesText}>
-                  Potential fight detected in the video. Please review the proof frame
-                  and listed time segments to verify the event.
-                </Text>
-              )}
-            </View>
-
           </>
         )}
       </ScrollView>
-
-      
     </SafeAreaView>
   );
 }
 
+/* ---------------- STYLES ---------------- */
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff" },
+  container: { flex: 1, backgroundColor: "#f5f5f5" },
+
   header: {
     height: 100,
-    borderBottomLeftRadius: 30,
-    borderBottomRightRadius: 30,
-    paddingTop: 45,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 15,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
   },
-  backButton: { marginRight: 10 },
-  headerTitle: { fontSize: 20, color: "#fff", fontWeight: "700" },
-  scrollContent: { padding: 20, alignItems: "center" },
 
-  loadingContainer: { alignItems: "center", marginTop: 100 },
-  statusText: { marginTop: 15, fontSize: 16, color: "#555" },
+  headerTitle: {
+    color: "#fff",
+    fontSize: 20,
+    fontWeight: "700",
+    marginLeft: 10,
+  },
 
-  summaryCard: {
+  scrollContent: {
+    padding: 20,
     alignItems: "center",
+  },
+
+  loading: {
+    marginTop: 100,
+    alignItems: "center",
+  },
+
+  cardBox: {
+    width: "100%",
     backgroundColor: "#fff",
     padding: 20,
     borderRadius: 15,
-    width: "100%",
-    marginBottom: 15,
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  resultText: { fontSize: 22, fontWeight: "700", marginTop: 10 },
-  timeText: { fontSize: 14, color: "#555", marginTop: 5 },
-
-  proofCard: {
-    backgroundColor: "#fff",
-    borderRadius: 15,
-    padding: 15,
-    marginBottom: 15,
-    width: "100%",
     alignItems: "center",
+    elevation: 3,
+    marginBottom: 20,
     shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
   },
-  sectionTitle: { fontSize: 16, fontWeight: "700", color: "#1a1a1a", marginBottom: 8 },
-  proofImage: { width: 280, height: 160, borderRadius: 10 },
 
-  infoCard: {
-    backgroundColor: "#fff",
-    borderRadius: 15,
-    padding: 15,
-    marginBottom: 15,
+  resultText: {
+    fontSize: 22,
+    fontWeight: "700",
+    marginTop: 8,
+  },
+
+  timeBig: {
+    marginTop: 8,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#444",
+  },
+
+  frameTitle: {
+    marginTop: 12,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#333",
+  },
+
+  frameSubtext: {
+    fontSize: 12,
+    color: "#999",
+    marginTop: 4,
+    fontStyle: "italic",
+  },
+
+  image: {
+    width: width - 80,
+    height: 180,
+    marginTop: 8,
+    borderRadius: 12,
+    backgroundColor: "#f0f0f0",
+  },
+
+  confText: {
+    fontSize: 14,
+    fontWeight: "600",
+    marginBottom: 6,
+    color: "#333",
+  },
+
+  barBg: {
+    height: 8,
     width: "100%",
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
+    backgroundColor: "#e0e0e0",
+    borderRadius: 4,
+    overflow: "hidden",
   },
-  confidenceText: { fontSize: 18, fontWeight: "700", color: "#007E33" },
-  segmentText: { fontSize: 14, color: "#555", marginTop: 3 },
 
-  notesCard: {
-    backgroundColor: "#fff",
-    borderRadius: 15,
-    padding: 15,
-    marginBottom: 30,
-    width: "100%",
-    shadowColor: "#000",
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
+  barFill: {
+    height: "100%",
+    borderRadius: 4,
   },
-  notesText: { fontSize: 14, color: "#555", lineHeight: 20 },
 
-  bottomNav: {
-    height: 65,
-    backgroundColor: "#0f9d58",
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    marginTop: 10,
+    marginBottom: 8,
+    color: "#333",
+    alignSelf: "flex-start",
+  },
+
+  // Professional Timeline Styles
+  timelineTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#333",
+    marginBottom: 10,
+  },
+
+  timelineItem: {
     flexDirection: "row",
-    justifyContent: "space-around",
     alignItems: "center",
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
+    marginBottom: 8,
   },
-  navItem: { alignItems: "center" },
-  navLabel: { fontSize: 12, color: "#fff", marginTop: 2 },
+
+  timelineDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 10,
+  },
+
+  timelineText: {
+    fontSize: 13,
+    color: "#555",
+    fontWeight: "500",
+  },
+
+  // AI Report Styles
+  aiReportCard: {
+    backgroundColor: "#fff",
+    borderRadius: 15,
+    padding: 16,
+    width: "100%",
+    marginTop: 10,
+    marginBottom: 20,
+    elevation: 3,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+  },
+
+  aiReportHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f0f0f0",
+  },
+
+  aiTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    fontWeight: "600",
+    color: "#333",
+  },
+
+  aiReportContent: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+  },
+
+  aiText: {
+    fontSize: 14,
+    color: "#555",
+    lineHeight: 20,
+    flex: 1,
+  },
+
+  aiReportTextAlert: {
+    color: "#000000",
+  },
 });

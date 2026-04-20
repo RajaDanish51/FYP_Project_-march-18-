@@ -37,10 +37,12 @@ const AboutApp = () => {
           </View>
 
           <Text style={styles.developedBy}>Developed By</Text>
-          <Text style={styles.names}>Raja Danish</Text>
+          <Text style={styles.names}>Raja Danish Majeed</Text>
+          <Text style={styles.names}>Muhammad Ehsan</Text>
+          <Text style={styles.developedBy}>Supervisor</Text>
           <Text style={styles.names}>Mr. Umer Zia</Text>
 
-          <Text style={styles.version}>Version 1.0 | © 2025 FYP Project</Text>
+          <Text style={styles.version}>Final Version | © 2026 FYP Project</Text>
         </ScrollView>
       </SafeAreaView>
     </View>

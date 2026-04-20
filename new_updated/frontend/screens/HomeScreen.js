@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -8,18 +8,56 @@ import {
   Image,
   Alert,
   StatusBar,
+  Modal,
 } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
+import { useCallback } from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons, FontAwesome5 } from "@expo/vector-icons";
 import { signOut } from "firebase/auth";
 import { auth } from "../firebaseConfig";
-import { resetToLogin } from "../RootNavigation";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
+import { API_URL } from "../config";
 
 export default function HomeScreen() {
   const [menuVisible, setMenuVisible] = useState(false);
+  const [profileVisible, setProfileVisible] = useState(false);
+  const [userName, setUserName] = useState("");
+  const [userEmail, setUserEmail] = useState("");
+  const [dashboardData, setDashboardData] = useState(null);
+
   const navigation = useNavigation();
-  const user = auth.currentUser;
+
+  useFocusEffect(
+    useCallback(() => {
+      const fetchUser = async () => {
+        const email = await AsyncStorage.getItem("userEmail");
+        const name = await AsyncStorage.getItem("userName");
+
+        setUserEmail(email || "");
+        setUserName(name || "");
+
+        if (email) {
+          fetchDashboard(email);
+        }
+      };
+
+      fetchUser();
+    }, [])
+  );
+
+  const fetchDashboard = async (email) => {
+    try {
+      const res = await fetch(`${API_URL}/dashboard?userEmail=${email}`);
+      const data = await res.json();
+      setDashboardData(data);
+    } catch (err) {
+      console.log(err);
+    }
+  };
+
+  const isActive = !!userEmail;
 
   const handleSignOut = async () => {
     Alert.alert("Logout", "Are you sure you want to log out?", [
@@ -30,21 +68,25 @@ export default function HomeScreen() {
         onPress: async () => {
           try {
             await signOut(auth);
-            resetToLogin();
+            await AsyncStorage.clear();
+            navigation.replace("Login");
           } catch (error) {
-            console.error("Error signing out:", error);
+            console.log(error);
           }
         },
       },
     ]);
   };
 
+  const goToUpload = (type) => {
+    navigation.navigate("Upload", { detectionType: type });
+  };
+
   return (
     <View style={styles.container}>
-      {/* Transparent status bar */}
       <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
 
-      {/* Header with Gradient */}
+      {/* HEADER (UNCHANGED) */}
       <LinearGradient colors={["#0f9d58", "#00994c"]} style={styles.header}>
         <View style={styles.headerTop}>
           <TouchableOpacity onPress={() => setMenuVisible(!menuVisible)}>
@@ -56,19 +98,21 @@ export default function HomeScreen() {
               <Ionicons name="notifications-outline" size={24} color="#fff" />
             </TouchableOpacity>
 
-            <Image
-              source={{
-                uri: "https://cdn-icons-png.flaticon.com/512/3135/3135715.png",
-              }}
-              style={styles.profileImage}
-            />
+            <TouchableOpacity onPress={() => setProfileVisible(true)}>
+              <Image
+                source={{
+                  uri: "https://cdn-icons-png.flaticon.com/512/3135/3135715.png",
+                }}
+                style={styles.profileImage}
+              />
+            </TouchableOpacity>
           </View>
         </View>
 
         <Text style={styles.welcomeText}>Welcome Back!</Text>
       </LinearGradient>
 
-      {/* Logout Dropdown */}
+      {/* MENU (UNCHANGED) */}
       {menuVisible && (
         <View style={styles.menuDropdown}>
           <TouchableOpacity onPress={handleSignOut} style={styles.menuItem}>
@@ -78,16 +122,31 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* Body */}
+      {/* PROFILE MODAL (UNCHANGED) */}
+      <Modal transparent visible={profileVisible}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Profile Info</Text>
+            <Text style={styles.modalText}>Name: {userName}</Text>
+            <Text style={styles.modalText}>Email: {userEmail}</Text>
+
+            <TouchableOpacity
+              style={styles.closeButton}
+              onPress={() => setProfileVisible(false)}
+            >
+              <Text style={styles.closeButtonText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* BODY (YOUR ORIGINAL UI UNCHANGED) */}
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <Text style={styles.appTitle}>AI-Based University</Text>
         <Text style={styles.appSubtitle}>Environment Monitoring System</Text>
 
-        {/* Fight Detection */}
-        <TouchableOpacity
-          style={styles.card}
-          onPress={() => navigation.navigate("Upload", { detectionType: "fight" })}
-        >
+        {/* CARDS (UNCHANGED) */}
+        <TouchableOpacity style={styles.card} onPress={() => goToUpload("fight")}>
           <FontAwesome5 name="user-ninja" size={28} color="#000" />
           <View style={styles.cardTextContainer}>
             <Text style={styles.cardTitle}>Fight Detection</Text>
@@ -98,11 +157,7 @@ export default function HomeScreen() {
           <Ionicons name="arrow-forward" size={20} color="#000" />
         </TouchableOpacity>
 
-        {/* Smoking Detection */}
-        <TouchableOpacity
-          style={styles.card}
-          onPress={() => navigation.navigate("Upload", { detectionType: "smoking" })}
-        >
+        <TouchableOpacity style={styles.card} onPress={() => goToUpload("smoking")}>
           <FontAwesome5 name="smoking" size={28} color="#000" />
           <View style={styles.cardTextContainer}>
             <Text style={styles.cardTitle}>Smoking Detection</Text>
@@ -113,11 +168,7 @@ export default function HomeScreen() {
           <Ionicons name="arrow-forward" size={20} color="#000" />
         </TouchableOpacity>
 
-        {/* Both Detection */}
-        <TouchableOpacity
-          style={styles.card}
-          onPress={() => navigation.navigate("Upload", { detectionType: "both" })}
-        >
+        <TouchableOpacity style={styles.card} onPress={() => goToUpload("both")}>
           <Ionicons name="warning" size={30} color="#000" />
           <View style={styles.cardTextContainer}>
             <Text style={styles.cardTitle}>Both Detection</Text>
@@ -127,6 +178,53 @@ export default function HomeScreen() {
           </View>
           <Ionicons name="arrow-forward" size={20} color="#000" />
         </TouchableOpacity>
+
+        {/* ========================= */}
+        {/* ONLY ADDED DASHBOARD */}
+        {/* ========================= */}
+        <View style={styles.dashboardBox}>
+          <Text style={styles.dashboardTitle}>Live Dashboard</Text>
+
+          <Text style={styles.dashboardText}>👤 {userName}</Text>
+
+          <Text style={styles.dashboardText}>
+            Status:{" "}
+            <Text style={{ color: isActive ? "#0f9d58" : "gray", fontWeight: "700" }}>
+              {isActive ? "🟢 Active" : "🔴 Inactive"}
+            </Text>
+          </Text>
+
+          <Text style={styles.dashboardText}>
+            Last Activity: {
+              (() => {
+                if (!dashboardData?.lastActivity) return "No Activity";
+
+                try {
+                  const parsed = JSON.parse(dashboardData.lastActivity);
+
+                  const fightText = parsed?.fight?.result;
+                  const smokeText = parsed?.smoking?.result;
+
+                  if (fightText && smokeText) {
+                    return `Fight: ${fightText} | Smoking: ${smokeText}`;
+                  }
+
+                  return dashboardData.lastActivity;
+                } catch (e) {
+                  // Normal string (single detection)
+                  return dashboardData.lastActivity;
+                }
+              })()
+            }
+          </Text>
+
+          <Text style={styles.dashboardText}>
+            🕒{" "}
+            {dashboardData?.lastTime
+              ? new Date(dashboardData.lastTime).toLocaleString()
+              : "N/A"}
+          </Text>
+        </View>
       </ScrollView>
     </View>
   );
@@ -182,18 +280,8 @@ const styles = StyleSheet.create({
   },
   menuText: { fontSize: 15, color: "#EA4335" },
   scrollContent: { padding: 20, paddingTop: 170 },
-  appTitle: {
-    fontSize: 24,
-    fontWeight: "700",
-    textAlign: "center",
-    color: "#1a1a1a",
-  },
-  appSubtitle: {
-    fontSize: 15,
-    textAlign: "center",
-    color: "#555",
-    marginBottom: 20,
-  },
+  appTitle: { fontSize: 24, fontWeight: "700", textAlign: "center", color: "#1a1a1a" },
+  appSubtitle: { fontSize: 15, textAlign: "center", color: "#555", marginBottom: 20 },
   card: {
     flexDirection: "row",
     alignItems: "center",
@@ -211,4 +299,53 @@ const styles = StyleSheet.create({
   cardTextContainer: { flex: 1, marginHorizontal: 10 },
   cardTitle: { fontSize: 16, fontWeight: "bold", color: "#000" },
   cardDesc: { fontSize: 13, color: "#555" },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  modalContent: {
+    width: 300,
+    backgroundColor: "#fff",
+    borderRadius: 15,
+    padding: 20,
+    alignItems: "center",
+  },
+  modalTitle: { fontSize: 20, fontWeight: "700", marginBottom: 10 },
+  modalText: { fontSize: 16, marginBottom: 10 },
+  closeButton: {
+    marginTop: 10,
+    backgroundColor: "#0f9d58",
+    paddingHorizontal: 25,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  closeButtonText: { color: "#fff", fontWeight: "bold" },
+
+
+
+
+  dashboardBox: {
+    marginTop: 10,
+    backgroundColor: "#F6F6F6",
+    padding: 12,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: "#e0e0e0",
+  },
+
+  dashboardTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    textAlign: "center",
+    marginBottom: 6,
+    color: "#1a1a1a",
+  },
+
+  dashboardText: {
+    fontSize: 13,
+    color: "#333",
+    marginBottom: 3,
+  },
 });

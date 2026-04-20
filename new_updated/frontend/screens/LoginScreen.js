@@ -7,32 +7,44 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../firebaseConfig";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
 
-export default function LoginScreen({ navigation }) {
+export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const navigation = useNavigation();
 
   const handleLogin = async () => {
     setLoading(true);
     setMessage("");
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
-      // ✅ No need to manually navigate
+      
+      // Store user email (you can store name as well if available in Firebase)
+      await AsyncStorage.setItem("userEmail", email.trim());
+      // For demo, name = email username before @
+      const name = email.split("@")[0];
+      await AsyncStorage.setItem("userName", name);
+
+      // Navigate to HomeScreen
+      
     } catch (err) {
+      console.log(err);
       setMessage("Invalid credentials. Try again.");
     } finally {
       setLoading(false);
     }
   };
-
 
   return (
     <KeyboardAvoidingView
